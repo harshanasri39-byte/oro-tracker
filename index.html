@@ -139,9 +139,10 @@
 
       <!-- Right: Minimal Utility Icons (Manual Sync, Alerts & Theme Toggle) -->
       <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
-        <button type="button" onclick="syncCloudNow(true)" id="btn-header-sync" title="Manual Cloud Sync"
-          class="hidden w-8 h-8 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 flex items-center justify-center transition-colors cursor-pointer">
-          <i data-lucide="refresh-cw" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i>
+        <button type="button" onclick="syncCloudNow(true)" id="btn-header-sync" title="Manual Sync (Auto-Off after sync)"
+          class="hidden h-8 sm:h-9 px-2.5 rounded-lg sm:rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center gap-1.5 text-[11px] font-bold transition-colors cursor-pointer">
+          <i data-lucide="refresh-cw" id="header-sync-icon" class="w-3.5 h-3.5"></i>
+          <span id="header-sync-label">Sync</span>
         </button>
 
         <button type="button" onclick="toggleNotificationsDrawer()" id="btn-notif" title="Alerts"
@@ -1436,8 +1437,9 @@
     let excludedLedgerMonths = new Set();
     let supabaseClient = null;
     let supabaseUser = null;
-    let cloudSyncTimer = null;
     let isCloudSyncing = false;
+    let pendingOfflineIds = new Set();
+    let deletedOfflineIds = new Set();
 
     /* ===================================================================== */
     /* DATE & NUMBER PARSING UTILITIES                                       */
@@ -1786,7 +1788,7 @@
           }
         } else {
           records = getInitialSampleRecords().map(computeRecordFields);
-          saveRecordsToStorage(false);
+          saveRecordsToStorage();
         }
       } catch (e) {
         console.warn("Records load warning:", e);
@@ -1794,13 +1796,20 @@
       }
     }
 
-    function saveRecordsToStorage(triggerCloud = true) {
+    function saveRecordsToStorage() {
       try {
         localStorage.setItem(STORAGE_KEYS.RECORDS, JSON.stringify(records));
       } catch (e) {
         showToast("Storage full — export backup CSV/JSON", "error");
       }
-      if (triggerCloud) scheduleCloudSync();
+    }
+
+    function markRecordDirtyForManualSync(id) {
+      if (!id) return;
+      pendingOfflineIds.add(id);
+      deletedOfflineIds.delete(id);
+      const lbl = document.getElementById("header-sync-label");
+      if (lbl && supabaseUser) lbl.textContent = "Sync •";
     }
 
     function saveMasterToStorage() {
@@ -1892,7 +1901,9 @@
         switchEntryTab(options.entryTab || "actual");
         if (options.entryTab === "budgets") renderEntryBudgetList();
       }
-      if (viewName === "dashboard") renderDashboard();
+      if (viewName === "dashboard") {
+        requestAnimationFrame(() => renderDashboard());
+      }
       if (viewName === "ledger") applyLedgerFilters();
       if (viewName === "master") renderMasterDataView();
       if (viewName === "home") updateHomeStats();
@@ -2259,7 +2270,7 @@
           remarks: remarks || records[pendingMatchIdx].remarks,
           updatedAt: new Date().toISOString()
         });
-        pushSingleRecordToSupabase(records[pendingMatchIdx]);
+        markRecordDirtyForManualSync(records[pendingMatchIdx].id);
         showToast("Matched & settled pending budget", "success");
       } else {
         const newRec = computeRecordFields({
@@ -2281,7 +2292,7 @@
           remarks
         });
         records.push(newRec);
-        pushSingleRecordToSupabase(newRec);
+        markRecordDirtyForManualSync(newRec.id);
         showToast("Actual entry saved", "success");
       }
 
@@ -2290,7 +2301,7 @@
         saveMasterToStorage();
       }
 
-      saveRecordsToStorage(false);
+      saveRecordsToStorage();
       resetQuickActualForm();
       refreshAllViews();
     }
@@ -2366,6 +2377,7 @@
         remarks
       });
       records.push(newRec);
+      markRecordDirtyForManualSync(newRec.id);
 
       if (recurring === "Yes" && fromDate && toDate) {
         generateRecurringChildrenForRecord(newRec);
@@ -2377,7 +2389,7 @@
       }
 
       records = deduplicateRecords(records);
-      saveRecordsToStorage(true);
+      saveRecordsToStorage();
       resetPlanBudgetForm();
       refreshAllViews();
       showToast("Budget scheduled", "success");
@@ -2428,7 +2440,7 @@
         totalCreated += generateRecurringChildrenForRecord(s);
       });
       if (totalCreated > 0) {
-        saveRecordsToStorage(true);
+        saveRecordsToStorage();
         refreshAllViews();
         showToast(`Generated ${totalCreated} recurring items`, "success");
       } else {
@@ -2567,8 +2579,8 @@
         actualAmount: r.budgetAmount || 0,
         updatedAt: new Date().toISOString()
       });
-      saveRecordsToStorage(false);
-      pushSingleRecordToSupabase(records[idx]);
+      saveRecordsToStorage();
+      markRecordDirtyForManualSync(records[idx].id);
       refreshAllViews();
       showToast("Marked as Paid", "success");
     }
@@ -2630,8 +2642,8 @@
         updatedAt: new Date().toISOString()
       });
 
-      saveRecordsToStorage(false);
-      pushSingleRecordToSupabase(records[idx]);
+      saveRecordsToStorage();
+      markRecordDirtyForManualSync(records[idx].id);
       closeActualizeModal();
       refreshAllViews();
       if (activeDrilldownContext && !document.getElementById("category-drilldown-drawer")?.classList.contains("hidden")) {
@@ -3421,8 +3433,13 @@
     function deleteRecord(id) {
       const target = records.find(r => r.id === id);
       records = records.filter(r => r.id !== id);
-      saveRecordsToStorage(false);
-      if (target) deleteRecordFromSupabase(target.id);
+      saveRecordsToStorage();
+      if (target) {
+        pendingOfflineIds.delete(target.id);
+        deletedOfflineIds.add(target.id);
+        const lbl = document.getElementById("header-sync-label");
+        if (lbl && supabaseUser) lbl.textContent = "Sync •";
+      }
       refreshAllViews();
       showToast("Record deleted", "info");
     }
@@ -3524,7 +3541,8 @@
             importedCount++;
           }
           records = deduplicateRecords(records);
-          saveRecordsToStorage(true);
+          records.forEach(r => markRecordDirtyForManualSync(r.id));
+          saveRecordsToStorage();
           refreshAllViews();
           showToast(`Imported ${records.length} unique records`, "success");
         } catch (err) {
@@ -3552,11 +3570,12 @@
           const data = JSON.parse(String(e.target.result || "{}"));
           if (Array.isArray(data.records)) {
             records = deduplicateRecords(data.records);
+            records.forEach(r => markRecordDirtyForManualSync(r.id));
             if (data.masterData) {
               masterData = data.masterData;
               saveMasterToStorage();
             }
-            saveRecordsToStorage(true);
+            saveRecordsToStorage();
             refreshAllViews();
             showToast(`Restored ${records.length} records`, "success");
           }
@@ -3571,14 +3590,17 @@
 
     function loadSampleDataset() {
       records = getInitialSampleRecords().map(computeRecordFields);
-      saveRecordsToStorage(true);
+      records.forEach(r => markRecordDirtyForManualSync(r.id));
+      saveRecordsToStorage();
       refreshAllViews();
       showToast("Sample data loaded", "success");
     }
 
     async function confirmClearAllData() {
       records = [];
-      saveRecordsToStorage(false);
+      pendingOfflineIds.clear();
+      deletedOfflineIds.clear();
+      saveRecordsToStorage();
       if (supabaseClient && supabaseUser) {
         try {
           await supabaseClient.from("oro_records").delete().eq("user_id", supabaseUser.id);
@@ -3819,6 +3841,8 @@
       const emailEl = document.getElementById("cloud-user-email");
       const syncEl = document.getElementById("cloud-last-sync");
       const headerSyncBtn = document.getElementById("btn-header-sync");
+      const headerSyncLabel = document.getElementById("header-sync-label");
+      const headerSyncIcon = document.getElementById("header-sync-icon");
 
       if (badge) {
         badge.textContent = label;
@@ -3831,12 +3855,30 @@
         if (connectedBar) connectedBar.classList.remove("hidden");
         if (headerSyncBtn) headerSyncBtn.classList.remove("hidden");
         if (emailEl) emailEl.textContent = email || supabaseUser.email || "";
+        if (headerSyncIcon) {
+          headerSyncIcon.classList.toggle("animate-spin", isCloudSyncing);
+        }
+        if (headerSyncLabel) {
+          headerSyncLabel.textContent = isCloudSyncing
+            ? "Syncing..."
+            : (pendingOfflineIds.size > 0 || deletedOfflineIds.size > 0 ? "Sync •" : "Sync");
+        }
       } else {
         if (setupForm) setupForm.classList.remove("hidden");
         if (connectedBar) connectedBar.classList.add("hidden");
         if (headerSyncBtn) headerSyncBtn.classList.add("hidden");
         if (syncEl) syncEl.textContent = "";
       }
+    }
+
+    function createBatterySafeSupabaseClient(sb, url, key) {
+      return sb.createClient(url, key, {
+        auth: {
+          persistSession: true,
+          autoRefreshToken: false,
+          detectSessionInUrl: false
+        }
+      });
     }
 
     async function ensureSupabaseSDK() {
@@ -3880,16 +3922,16 @@
         if (keyEl) keyEl.value = cfg.key;
 
         const sb = await ensureSupabaseSDK();
-        supabaseClient = sb.createClient(cfg.url, cfg.key);
+        supabaseClient = createBatterySafeSupabaseClient(sb, cfg.url, cfg.key);
         const { data } = await supabaseClient.auth.getSession();
         if (data?.session?.user) {
           supabaseUser = data.session.user;
           updateCloudStatusUI(
-            "Connected",
-            "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300",
-            supabaseUser.email
+            "Manual Sync Ready",
+            "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200",
+            supabaseUser.email,
+            "Auto-Off (Tap Sync anytime)"
           );
-          await syncCloudNow(false);
         }
       } catch (e) {
         console.warn("Supabase init warning:", e);
@@ -3910,7 +3952,7 @@
       try {
         const sb = await ensureSupabaseSDK();
         localStorage.setItem(STORAGE_KEYS.CLOUD, JSON.stringify({ url, key }));
-        supabaseClient = sb.createClient(url, key);
+        supabaseClient = createBatterySafeSupabaseClient(sb, url, key);
         const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
         if (error) throw error;
 
@@ -3920,7 +3962,7 @@
           "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300",
           supabaseUser.email
         );
-        showToast("Signed in to Cloud Sync", "success");
+        showToast("Signed in — syncing once now", "success");
         await syncCloudNow(true);
       } catch (err) {
         showToast(err.message || "Cloud sign-in failed", "error");
@@ -3934,55 +3976,62 @@
         console.warn(e);
       }
       supabaseUser = null;
+      pendingOfflineIds.clear();
+      deletedOfflineIds.clear();
       updateCloudStatusUI("Offline Only", "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300");
       showToast("Signed out of Cloud Sync", "info");
     }
 
-    function scheduleCloudSync() {
-      if (!supabaseClient || !supabaseUser) return;
-      clearTimeout(cloudSyncTimer);
-      cloudSyncTimer = setTimeout(() => syncCloudNow(false), 1500);
-    }
-
-    async function pushSingleRecordToSupabase(rec) {
-      if (!supabaseClient || !supabaseUser || !rec) return;
-      try {
-        const { error } = await supabaseClient
-          .from("oro_records")
-          .upsert({
-            id: rec.id,
-            user_id: supabaseUser.id,
-            payload: rec,
-            updated_at: rec.updatedAt || new Date().toISOString()
-          }, { onConflict: "user_id,id" });
-        if (error) throw error;
-        const timeLabel = `Synced ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
-        updateCloudStatusUI(
-          "Synced",
-          "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300",
-          supabaseUser.email,
-          timeLabel
-        );
-      } catch (err) {
-        updateCloudStatusUI(
-          "Sync Pending",
-          "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300",
-          supabaseUser.email
-        );
-      }
-    }
-
-    async function syncCloudNow(notify = false) {
+    async function syncCloudNow(notify = true) {
       if (!supabaseClient || !supabaseUser || isCloudSyncing) return;
       isCloudSyncing = true;
-      try {
-        updateCloudStatusUI(
-          "Syncing...",
-          "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300",
-          supabaseUser.email
-        );
+      updateCloudStatusUI(
+        "Syncing...",
+        "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300",
+        supabaseUser.email
+      );
 
-        // 1. Paginated pull of ALL remote rows (prevents 1,000-row Supabase cap)
+      try {
+        // Refresh session once only if expired, without starting a background timer
+        const { data: sessionData } = await supabaseClient.auth.getSession();
+        if (!sessionData?.session) {
+          await supabaseClient.auth.refreshSession();
+        }
+
+        // 1. Delete any records explicitly deleted locally since last sync
+        if (deletedOfflineIds.size > 0) {
+          const toDelete = Array.from(deletedOfflineIds);
+          for (let i = 0; i < toDelete.length; i += 200) {
+            await supabaseClient
+              .from("oro_records")
+              .delete()
+              .eq("user_id", supabaseUser.id)
+              .in("id", toDelete.slice(i, i + 200));
+          }
+          deletedOfflineIds.clear();
+        }
+
+        // 2. Push any records added/edited locally since last sync
+        if (pendingOfflineIds.size > 0) {
+          const toPush = records.filter(r => pendingOfflineIds.has(r.id));
+          if (toPush.length > 0) {
+            const upsertRows = toPush.map(r => ({
+              id: r.id,
+              user_id: supabaseUser.id,
+              payload: r,
+              updated_at: r.updatedAt || new Date().toISOString()
+            }));
+            for (let i = 0; i < upsertRows.length; i += 250) {
+              const { error: pushErr } = await supabaseClient
+                .from("oro_records")
+                .upsert(upsertRows.slice(i, i + 250), { onConflict: "user_id,id" });
+              if (pushErr) throw pushErr;
+            }
+          }
+          pendingOfflineIds.clear();
+        }
+
+        // 3. Pull authoritative cloud dataset (Single Source of Truth across PC & Mobile)
         let remoteRows = [];
         let fromIdx = 0;
         const pageSize = 1000;
@@ -3999,97 +4048,57 @@
           fromIdx += pageSize;
         }
 
-        const remoteIds = new Set();
-        const combined = [...records];
-        remoteRows.forEach(row => {
-          const remoteRec = computeRecordFields(row.payload || {});
-          remoteIds.add(remoteRec.id);
-          combined.push(remoteRec);
-        });
-
-        // Deduplicate by ID and transaction signature so mobile & desktop stay identical
-        const deduplicated = deduplicateRecords(combined);
-        const keptIds = new Set(deduplicated.map(r => r.id));
-        records = deduplicated;
-        saveRecordsToStorage(false);
-
-        // Clean up any duplicate rows in Supabase that were merged away
-        const duplicateRemoteIds = Array.from(remoteIds).filter(id => !keptIds.has(id));
-        for (let i = 0; i < duplicateRemoteIds.length; i += 200) {
-          const delChunk = duplicateRemoteIds.slice(i, i + 200);
-          await supabaseClient
-            .from("oro_records")
-            .delete()
-            .eq("user_id", supabaseUser.id)
-            .in("id", delChunk);
-        }
-
-        // 2. Push only records that aren't already in remoteIds (avoids re-uploading 1,000+ rows on every open)
-        const toPush = notify
-          ? records
-          : records.filter(r => !remoteIds.has(r.id));
-
-        if (toPush.length > 0) {
-          const upsertRows = toPush.map(r => ({
+        if (remoteRows.length > 0) {
+          const remoteRecords = remoteRows.map(row => computeRecordFields(row.payload || {}));
+          records = deduplicateRecords(remoteRecords);
+          saveRecordsToStorage();
+        } else if (records.length > 0) {
+          // First-time cloud seed from this device
+          records = deduplicateRecords(records);
+          const seedRows = records.map(r => ({
             id: r.id,
             user_id: supabaseUser.id,
             payload: r,
             updated_at: r.updatedAt || new Date().toISOString()
           }));
-
-          for (let i = 0; i < upsertRows.length; i += 250) {
-            const chunk = upsertRows.slice(i, i + 250);
-            const { error: pushErr } = await supabaseClient
+          for (let i = 0; i < seedRows.length; i += 250) {
+            const { error: seedErr } = await supabaseClient
               .from("oro_records")
-              .upsert(chunk, { onConflict: "user_id,id" });
-            if (pushErr) throw pushErr;
+              .upsert(seedRows.slice(i, i + 250), { onConflict: "user_id,id" });
+            if (seedErr) throw seedErr;
           }
+          saveRecordsToStorage();
         }
 
-        const timeLabel = `Synced ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+        isCloudSyncing = false;
+        const timeLabel = `Synced ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} • Auto-Off`;
         updateCloudStatusUI(
-          "Synced",
+          "Synced • Auto-Off",
           "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300",
           supabaseUser.email,
           timeLabel
         );
         refreshAllViews();
-        if (notify) showToast("Cloud backup synced", "success");
+        if (notify) showToast(`Synced ${records.length} records (Sync Auto-Off)`, "success");
       } catch (err) {
+        isCloudSyncing = false;
         updateCloudStatusUI(
           "Sync Pending",
           "bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300",
           supabaseUser.email
         );
         if (notify) showToast(err.message || "Cloud sync failed", "error");
-      } finally {
-        isCloudSyncing = false;
       }
     }
 
-    async function deleteRecordFromSupabase(recordId) {
-      if (!supabaseClient || !supabaseUser) return;
-      try {
-        await supabaseClient
-          .from("oro_records")
-          .delete()
-          .eq("user_id", supabaseUser.id)
-          .eq("id", recordId);
-      } catch (e) {
-        console.warn("Cloud delete warning:", e);
-      }
-    }
-
-    /* ===================================================================== */
-    /* GLOBAL HELPERS, TOASTS & BOOTSTRAP                                    */
-    /* ===================================================================== */
     function refreshAllViews() {
       populateDropdowns();
       updateNotificationBadges();
+      updateHomeStats();
       if (currentView === "dashboard") renderDashboard();
       if (currentView === "ledger") applyLedgerFilters();
-      if (currentView === "home") updateHomeStats();
       if (currentView === "entry") renderEntryBudgetList();
+      if (currentView === "master") renderMasterDataView();
     }
 
     function showToast(message, type = "info") {
@@ -4098,16 +4107,16 @@
       const colors = {
         success: "bg-emerald-600 text-white",
         error: "bg-rose-600 text-white",
-        info: "bg-slate-900 dark:bg-white text-white dark:text-slate-900"
+        info: "bg-slate-900 dark:bg-slate-800 text-white"
       };
-      const el = document.createElement("div");
-      el.className = `px-4 py-2.5 rounded-2xl text-xs font-extrabold shadow-lg transition-all ${colors[type] || colors.info}`;
-      el.textContent = message;
-      container.appendChild(el);
+      const toast = document.createElement("div");
+      toast.className = `pointer-events-auto px-4 py-2.5 rounded-2xl text-xs font-bold shadow-lg transition-all ${colors[type] || colors.info}`;
+      toast.textContent = message;
+      container.appendChild(toast);
       setTimeout(() => {
-        el.style.opacity = "0";
-        setTimeout(() => el.remove(), 250);
-      }, 2600);
+        toast.style.opacity = "0";
+        setTimeout(() => toast.remove(), 220);
+      }, 2400);
     }
 
     function escapeHtml(str) {
@@ -4115,47 +4124,40 @@
         .replace(/&/g, "&amp;")
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
     }
 
     function escapeAttr(str) {
-      return String(str ?? "").replace(/'/g, "\\'").replace(/"/g, "&quot;");
+      return String(str ?? "").replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/"/g, "&quot;");
     }
 
-    // Mobile Auto-Hide Top Header on Scroll Down
-    let lastScrollY = 0;
-    window.addEventListener("scroll", () => {
-      if (window.innerWidth >= 768) return;
-      const header = document.getElementById("main-header");
-      if (!header) return;
-      const curY = window.scrollY;
-      if (curY > lastScrollY && curY > 60) {
-        header.style.transform = "translateY(-100%)";
-      } else {
-        header.style.transform = "translateY(0)";
-      }
-      lastScrollY = curY;
-    }, { passive: true });
-
-    // Bootstrap App (Sync runs once on open to save mobile battery & prevent heating)
     window.addEventListener("DOMContentLoaded", () => {
       loadStateFromStorage();
-      applyTheme(appSettings.theme);
+      applyTheme(appSettings.theme || "light");
 
-      const landingSel = document.getElementById("setting-default-landing");
-      const currInp = document.getElementById("setting-currency");
-      if (landingSel) landingSel.value = appSettings.defaultLanding || "dashboard";
-      if (currInp) currInp.value = appSettings.currency || "LKR";
+      const landingEl = document.getElementById("setting-default-landing");
+      const currEl = document.getElementById("setting-currency");
+      if (landingEl) landingEl.value = appSettings.defaultLanding || "dashboard";
+      if (currEl) currEl.value = appSettings.currency || "LKR";
 
-      const qaDateEl = document.getElementById("qa-actual-date");
-      const pbDateEl = document.getElementById("pb-budget-date");
-      if (qaDateEl) qaDateEl.value = getTodayISO();
-      if (pbDateEl) pbDateEl.value = getTodayISO();
+      const qaDate = document.getElementById("qa-actual-date");
+      const pbDate = document.getElementById("pb-budget-date");
+      if (qaDate) qaDate.value = getTodayISO();
+      if (pbDate) pbDate.value = getTodayISO();
 
       populateDropdowns();
-      updateNotificationBadges();
       updateEventTagUI();
-      renderMasterDataView();
+      updateNotificationBadges();
+      updateHomeStats();
+
+      const now = new Date();
+      const mSel = document.getElementById("entry-filter-month");
+      const ySel = document.getElementById("entry-filter-year");
+      if (mSel) mSel.value = MONTHS_SHORT[now.getMonth()];
+      if (ySel && [...ySel.options].some(o => o.value === String(now.getFullYear()))) {
+        ySel.value = String(now.getFullYear());
+      }
 
       let startView = appSettings.defaultLanding || "dashboard";
       if (startView === "adaptive") {
