@@ -4168,5 +4168,299 @@
       lucide.createIcons();
     });
   </script>
+  <script>
+/* ===== ORO FIX PACK (build 2026-12-05.1) — paste just above </body> ===== */
+(function () {
+  var APP_BUILD = "2026-12-05.1";
+  var PENDING_KEY = "oro_pending_v1";
+  var SYNCED_KEY = "oro_synced_ids_v1";
+
+  /* ---------- remember unsent changes across reloads ---------- */
+  function savePendingSets() {
+    try { localStorage.setItem(PENDING_KEY, JSON.stringify({ p: [...pendingOfflineIds], d: [...deletedOfflineIds] })); } catch (e) {}
+  }
+  function loadPendingSets() {
+    try {
+      var s = JSON.parse(localStorage.getItem(PENDING_KEY) || "{}");
+      pendingOfflineIds = new Set(s.p || []);
+      deletedOfflineIds = new Set(s.d || []);
+    } catch (e) {}
+  }
+  function loadSyncedIds() {
+    try { var raw = localStorage.getItem(SYNCED_KEY); return raw === null ? null : new Set(JSON.parse(raw)); } catch (e) { return null; }
+  }
+  function saveSyncedIds(set) {
+    try { localStorage.setItem(SYNCED_KEY, JSON.stringify([...set])); } catch (e) {}
+  }
+  loadPendingSets();
+
+  /* ---------- no sample data on a fresh device ---------- */
+  var origLoadState = loadStateFromStorage;
+  loadStateFromStorage = function () {
+    var had = localStorage.getItem(STORAGE_KEYS.RECORDS) !== null;
+    origLoadState();
+    if (!had) { records = []; saveRecordsToStorage(); }
+  };
+
+  /* ---------- de-duplicate by ID only (real repeat purchases are kept) ---------- */
+  deduplicateRecords = function (list) {
+    var byId = new Map();
+    list.forEach(function (item) {
+      var rec = computeRecordFields(item);
+      var ex = byId.get(rec.id);
+      if (!ex || (rec.updatedAt || "") >= (ex.updatedAt || "")) byId.set(rec.id, rec);
+    });
+    return Array.from(byId.values());
+  };
+
+  markRecordDirtyForManualSync = function (id) {
+    if (!id) return;
+    pendingOfflineIds.add(id);
+    deletedOfflineIds.delete(id);
+    savePendingSets();
+    var lbl = document.getElementById("header-sync-label");
+    if (lbl && supabaseUser) lbl.textContent = "Sync •";
+  };
+
+  deleteRecord = function (id) {
+    var target = records.find(function (r) { return r.id === id; });
+    records = records.filter(function (r) { return r.id !== id; });
+    saveRecordsToStorage();
+    if (target) {
+      pendingOfflineIds.delete(id);
+      deletedOfflineIds.add(id);
+      savePendingSets();
+      var lbl = document.getElementById("header-sync-label");
+      if (lbl && supabaseUser) lbl.textContent = "Sync •";
+    }
+    refreshAllViews();
+    showToast("Record deleted", "info");
+  };
+
+  function replaceAllRecords(newList) {
+    var keep = new Set(newList.map(function (r) { return r.id; }));
+    records.forEach(function (r) {
+      if (!keep.has(r.id)) { deletedOfflineIds.add(r.id); pendingOfflineIds.delete(r.id); }
+    });
+    records = newList;
+    records.forEach(function (r) { markRecordDirtyForManualSync(r.id); });
+    savePendingSets();
+  }
+
+  loadSampleDataset = function () {
+    replaceAllRecords(getInitialSampleRecords().map(computeRecordFields));
+    saveRecordsToStorage();
+    refreshAllViews();
+    showToast("Sample data loaded", "success");
+  };
+
+  importJSONBackup = function (event) {
+    var file = event.target.files && event.target.files[0];
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function (e) {
+      try {
+        var data = JSON.parse(String(e.target.result || "{}"));
+        if (Array.isArray(data.records)) {
+          replaceAllRecords(deduplicateRecords(data.records));
+          if (data.masterData) { masterData = data.masterData; saveMasterToStorage(); }
+          saveRecordsToStorage();
+          refreshAllViews();
+          showToast("Restored " + records.length + " records", "success");
+        }
+      } catch (err) {
+        showToast("Invalid JSON backup file", "error");
+      } finally {
+        event.target.value = "";
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  confirmClearAllData = async function () {
+    records.forEach(function (r) { deletedOfflineIds.add(r.id); });
+    records = [];
+    pendingOfflineIds.clear();
+    saveRecordsToStorage();
+    savePendingSets();
+    if (supabaseClient && supabaseUser) {
+      try {
+        var res = await supabaseClient.from("oro_records").delete().eq("user_id", supabaseUser.id);
+        if (res.error) throw res.error;
+        deletedOfflineIds.clear();
+        savePendingSets();
+        saveSyncedIds(new Set());
+      } catch (e) { console.warn("Cloud clear warning:", e); }
+    }
+    refreshAllViews();
+    showToast("All records cleared", "info");
+  };
+
+  signOutSupabase = async function () {
+    try { if (supabaseClient) await supabaseClient.auth.signOut(); } catch (e) { console.warn(e); }
+    supabaseUser = null;   /* unsent changes are kept on purpose */
+    updateCloudStatusUI("Offline Only", "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300");
+    showToast("Signed out of Cloud Sync", "info");
+  };
+
+  /* ---------- recurring items now get synced ---------- */
+  generateRecurringChildrenForRecord = function (seedRec) {
+    var start = parseISODate(seedRec.fromDate || seedRec.budgetedDate);
+    var end = parseISODate(seedRec.toDate);
+    if (!start || !end || end <= start) return 0;
+    var step = seedRec.frequency === "Annually" ? 12 : (seedRec.frequency === "Quarterly" ? 3 : 1);
+    var cursor = new Date(start.getFullYear(), start.getMonth() + step, start.getDate());
+    var created = 0;
+    while (cursor <= end && created < 120) {
+      var iso = cursor.getFullYear() + "-" + String(cursor.getMonth() + 1).padStart(2, "0") + "-" + String(cursor.getDate()).padStart(2, "0");
+      var exists = records.some(function (r) { return r.task.toLowerCase() === seedRec.task.toLowerCase() && r.budgetedDate === iso; });
+      if (!exists) {
+        var child = computeRecordFields({
+          actualDate: "", task: seedRec.task, cat1: seedRec.cat1, cat2: seedRec.cat2,
+          actualAmount: null, income: null, investment: null, usd: null, gbp: null,
+          budgetedDate: iso, budgetAmount: seedRec.budgetAmount, recurring: seedRec.recurring,
+          frequency: seedRec.frequency, fromDate: seedRec.fromDate, toDate: seedRec.toDate, remarks: seedRec.remarks
+        });
+        records.push(child);
+        markRecordDirtyForManualSync(child.id);
+        created++;
+      }
+      cursor = new Date(cursor.getFullYear(), cursor.getMonth() + step, start.getDate());
+    }
+    return created;
+  };
+
+  /* ---------- reliable full download from the cloud ---------- */
+  async function pullAllRemoteRows() {
+    var rows = new Map();
+    var from = 0, pageSize = 1000;
+    while (true) {
+      var res = await supabaseClient.from("oro_records").select("id, payload, updated_at")
+        .eq("user_id", supabaseUser.id).order("id", { ascending: true }).range(from, from + pageSize - 1);
+      if (res.error) throw res.error;
+      if (!res.data || res.data.length === 0) break;
+      res.data.forEach(function (r) { rows.set(r.id, r); });
+      from += res.data.length;
+    }
+    var c = await supabaseClient.from("oro_records").select("id", { count: "exact", head: true }).eq("user_id", supabaseUser.id);
+    if (c.error) throw c.error;
+    if (c.count !== null && c.count !== rows.size) throw new Error("Incomplete download (" + rows.size + "/" + c.count + ") — please sync again");
+    return Array.from(rows.values());
+  }
+
+  /* ---------- safe two-way sync (merge, never blind overwrite) ---------- */
+  syncCloudNow = async function (notify) {
+    if (notify === undefined) notify = true;
+    if (!supabaseClient || !supabaseUser || isCloudSyncing) return;
+    isCloudSyncing = true;
+    updateCloudStatusUI("Syncing...", "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300", supabaseUser.email);
+    try {
+      var sess = await supabaseClient.auth.getSession();
+      if (!(sess.data && sess.data.session)) await supabaseClient.auth.refreshSession();
+
+      var pushRecords = async function (list) {
+        for (var i = 0; i < list.length; i += 250) {
+          var rows = list.slice(i, i + 250).map(function (r) {
+            return { id: r.id, user_id: supabaseUser.id, payload: r, updated_at: r.updatedAt || new Date().toISOString() };
+          });
+          var up = await supabaseClient.from("oro_records").upsert(rows, { onConflict: "user_id,id" });
+          if (up.error) throw up.error;
+        }
+      };
+
+      if (deletedOfflineIds.size > 0) {
+        var ids = Array.from(deletedOfflineIds);
+        for (var i = 0; i < ids.length; i += 200) {
+          var del = await supabaseClient.from("oro_records").delete().eq("user_id", supabaseUser.id).in("id", ids.slice(i, i + 200));
+          if (del.error) throw del.error;
+        }
+        deletedOfflineIds.clear();
+        savePendingSets();
+      }
+
+      if (pendingOfflineIds.size > 0) {
+        await pushRecords(records.filter(function (r) { return pendingOfflineIds.has(r.id); }));
+        pendingOfflineIds.clear();
+        savePendingSets();
+      }
+
+      var remoteRows = await pullAllRemoteRows();
+      var remoteMap = new Map(remoteRows.map(function (row) {
+        return [row.id, computeRecordFields(Object.assign({}, row.payload || {}, { id: row.id }))];
+      }));
+
+      var syncedIds = loadSyncedIds();
+      var cloudEmpty = remoteMap.size === 0;
+      var localOnly = records.filter(function (r) { return !remoteMap.has(r.id); });
+
+      var discardLocalOnly = false;
+      if (syncedIds === null && !cloudEmpty && localOnly.length > 0) {
+        discardLocalOnly = confirm(
+          "First sync on this device.\n\nCloud: " + remoteMap.size + " records. This device has " + localOnly.length +
+          " records the cloud does not have.\n\nOK = use the cloud copy (discard those " + localOnly.length +
+          ")\nCancel = keep them and upload them"
+        );
+      }
+
+      var keepLocal = localOnly.filter(function (r) {
+        if (cloudEmpty) return true;
+        if (discardLocalOnly) return false;
+        return !(syncedIds && syncedIds.has(r.id));
+      });
+      if (keepLocal.length > 0) await pushRecords(keepLocal);
+
+      records = Array.from(remoteMap.values()).concat(keepLocal);
+      saveRecordsToStorage();
+      saveSyncedIds(new Set(records.map(function (r) { return r.id; })));
+
+      isCloudSyncing = false;
+      var spent = records.reduce(function (s, r) { return s + (r.actualAmount || 0); }, 0);
+      var t = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      updateCloudStatusUI("Synced • Auto-Off",
+        "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300", supabaseUser.email,
+        "Synced " + t + " • build " + APP_BUILD + " • " + records.length + " rows • Σ spent " + formatMoney(spent));
+      refreshAllViews();
+      if (notify) showToast("Synced " + records.length + " records", "success");
+    } catch (err) {
+      isCloudSyncing = false;
+      updateCloudStatusUI("Sync Pending", "bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300", supabaseUser.email);
+      if (notify) showToast(err.message || "Cloud sync failed", "error");
+    }
+  };
+
+  /* ---------- phone heat reduction ---------- */
+  Chart.defaults.animation = false;
+  Chart.defaults.devicePixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+
+  var dashTimer;
+  var renderDashboardNow = renderDashboard;
+  renderDashboard = function () {
+    if (currentView !== "dashboard") return;
+    clearTimeout(dashTimer);
+    dashTimer = setTimeout(renderDashboardNow, 60);
+  };
+
+  var taskTimer;
+  var filterTaskNow = filterTaskDropdown;
+  filterTaskDropdown = function (inputId) {
+    clearTimeout(taskTimer);
+    taskTimer = setTimeout(function () { filterTaskNow(inputId); }, 150);
+  };
+
+  if (window.lucide && lucide.createIcons) {
+    var iconTimer, createIconsNow = lucide.createIcons.bind(lucide);
+    lucide.createIcons = function () { clearTimeout(iconTimer); iconTimer = setTimeout(createIconsNow, 40); };
+  }
+
+  var st = document.createElement("style");
+  st.textContent = "[class*='backdrop-blur']{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}" +
+    "#main-header{background:#fff!important}.dark #main-header{background:#0f172a!important}";
+  document.head.appendChild(st);
+
+  /* ---------- fix: edit-window Save button ---------- */
+  var saveBtn = document.querySelector('#actualize-modal button[type="submit"]');
+  if (saveBtn) saveBtn.setAttribute("form", "modal-edit-form");
+})();
+</script>
 </body>
 </html>
