@@ -32,7 +32,7 @@
   <!-- Dynamic PWA Manifest & ORO Favicon -->
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230f172a'/%3E%3Ctext x='32' y='39' text-anchor='middle' font-family='Inter,system-ui,-apple-system,sans-serif' font-weight='900' font-size='21' letter-spacing='-1' fill='%23ffffff'%3EORO%3C/text%3E%3C/svg%3E" />
   <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='42' fill='%230f172a'/%3E%3Ctext x='90' y='108' text-anchor='middle' font-family='Inter,system-ui,-apple-system,sans-serif' font-weight='900' font-size='58' letter-spacing='-2' fill='%23ffffff'%3EORO%3C/text%3E%3C/svg%3E" />
-  <link rel="manifest" id="pwa-manifest" />
+  <link rel="manifest" href="manifest.webmanifest" />
   <meta name="theme-color" content="#0f172a" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -4461,6 +4461,13 @@
   var saveBtn = document.querySelector('#actualize-modal button[type="submit"]');
   if (saveBtn) saveBtn.setAttribute("form", "modal-edit-form");
 })();
+</script>
+  <script>
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", function () {
+    navigator.serviceWorker.register("sw.js").catch(function () {});
+  });
+}
 </script>
 </body>
 </html>
