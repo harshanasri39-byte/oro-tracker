@@ -4469,5 +4469,204 @@ if ("serviceWorker" in navigator) {
   });
 }
 </script>
+  <script>
+/* ===== ORO FIX PACK 2 — edit pop-up + This Month view (paste BELOW fix pack 1, above </body>) ===== */
+(function () {
+  /* ---------- styles ---------- */
+  var css = document.createElement("style");
+  css.textContent =
+    "#actualize-modal{position:fixed;inset:0;z-index:70;background:rgba(2,6,23,.6);align-items:flex-end;justify-content:center}" +
+    "#actualize-modal:not(.hidden){display:flex}#actualize-modal.hidden{display:none}" +
+    ".oro-sheet{background:#fff;color:#0f172a;width:100%;max-width:520px;max-height:92vh;max-height:92dvh;display:flex;flex-direction:column;border-radius:20px 20px 0 0;overflow:hidden}" +
+    "@media(min-width:640px){#actualize-modal{align-items:center}.oro-sheet{border-radius:20px}}" +
+    ".oro-head{background:#0f172a;color:#fff;padding:14px 18px;display:flex;align-items:center;justify-content:space-between}" +
+    ".oro-head h3{margin:0;font-size:16px;font-weight:800}" +
+    ".oro-x{background:rgba(255,255,255,.15);color:#fff;border:0;border-radius:10px;width:34px;height:34px;font-size:16px;cursor:pointer}" +
+    ".oro-form{display:flex;flex-direction:column;min-height:0;flex:1}" +
+    ".oro-body{padding:16px 18px;overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:12px;-webkit-overflow-scrolling:touch}" +
+    ".oro-info{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:10px 12px;border-radius:12px;background:#f1f5f9;color:#475569}" +
+    ".oro-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}" +
+    ".oro-f{position:relative}.oro-f label{display:block;font-size:11px;font-weight:700;color:#475569;margin-bottom:4px}" +
+    ".oro-in{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid #cbd5e1;border-radius:12px;background:#f8fafc;color:#0f172a;font-size:16px;outline:none}" +
+    ".oro-in:focus{border-color:#10b981;background:#fff}" +
+    ".oro-pv{margin-left:6px;color:#047857;font-weight:800}" +
+    ".oro-dd{position:absolute;left:0;right:0;top:100%;margin-top:4px;z-index:5;max-height:180px;overflow-y:auto;background:#fff;border:1px solid #e2e8f0;border-radius:12px;box-shadow:0 10px 25px rgba(0,0,0,.15);padding:4px 0}" +
+    ".oro-foot{display:flex;gap:10px;padding:12px 18px calc(12px + env(safe-area-inset-bottom,0px));border-top:1px solid #e2e8f0;background:#fff}" +
+    ".oro-foot button{padding:13px;border-radius:14px;font-size:14px;font-weight:800;cursor:pointer;border:1px solid #cbd5e1;background:#fff;color:#334155;flex:1}" +
+    ".oro-foot button[type=submit]{flex:2;background:#059669;border-color:#059669;color:#fff}" +
+    ".dark .oro-sheet{background:#0f172a;color:#f1f5f9}.dark .oro-info{background:#1e293b;color:#cbd5e1}" +
+    ".dark .oro-f label{color:#94a3b8}.dark .oro-in{background:#1e293b;border-color:#334155;color:#f1f5f9}" +
+    ".dark .oro-dd{background:#0f172a;border-color:#334155}.dark .oro-foot{background:#0f172a;border-color:#1e293b}" +
+    ".dark .oro-foot button{background:#1e293b;border-color:#334155;color:#e2e8f0}.dark .oro-foot button[type=submit]{background:#059669;color:#fff}" +
+    /* month strip */
+    ".oro-ms{background:#fff;border:1px solid #e2e8f0;border-radius:20px;padding:12px 14px}" +
+    ".oro-ms-h{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px}" +
+    ".oro-ms-t{font-size:13px;font-weight:800;color:#0f172a}.oro-ms-t small{display:block;font-size:10px;font-weight:600;color:#94a3b8}" +
+    ".oro-ms-b{display:flex;gap:6px}.oro-ms-b button{border:1px solid #cbd5e1;background:#f8fafc;color:#334155;border-radius:10px;padding:6px 10px;font-size:11px;font-weight:800;cursor:pointer}" +
+    ".oro-ms-g{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}@media(min-width:768px){.oro-ms-g{grid-template-columns:repeat(6,1fr)}}" +
+    ".oro-ms-c{background:#f8fafc;border-radius:12px;padding:8px 10px;min-width:0}" +
+    ".oro-ms-c span{display:block;font-size:9px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:#94a3b8}" +
+    ".oro-ms-c b{display:block;font-size:14px;font-weight:800;color:#0f172a;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis}" +
+    ".oro-ms-c i{display:block;font-size:10px;font-style:normal;color:#64748b}" +
+    ".dark .oro-ms{background:#0f172a;border-color:#1e293b}.dark .oro-ms-t{color:#f1f5f9}.dark .oro-ms-c{background:#1e293b}" +
+    ".dark .oro-ms-c b{color:#f1f5f9}.dark .oro-ms-b button{background:#1e293b;border-color:#334155;color:#e2e8f0}";
+  document.head.appendChild(css);
+
+  /* ---------- 1. rebuild the broken edit pop-up ---------- */
+  var modal = document.getElementById("actualize-modal");
+  if (modal) {
+    var wasHidden = modal.classList.contains("hidden");
+    modal.className = wasHidden ? "hidden" : "";
+    var inp = function (id, extra) {
+      return '<input type="text" id="' + id + '" class="oro-in" inputmode="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" ' + (extra || 'onblur="commitMathInput(this)"') + ' />';
+    };
+    var mathAttrs = 'onblur="commitMathInput(this)" oninput="previewMathInput(this)" onkeydown="handleMathKeydown(event,this)"';
+    modal.innerHTML =
+      '<div class="oro-sheet" role="dialog">' +
+      '<div class="oro-head"><h3 id="modal-title">Update Record</h3><button type="button" class="oro-x" onclick="closeActualizeModal()" aria-label="Close">✕</button></div>' +
+      '<form id="modal-edit-form" class="oro-form" onsubmit="handleModalRecordSave(event)">' +
+      '<input type="hidden" id="mod-id" />' +
+      '<div class="oro-body">' +
+      '<div class="oro-info"><span>Budget date: <b id="mod-info-bdate">—</b></span><span>Budgeted: <b id="mod-info-bamt">0.00</b></span></div>' +
+      '<div class="oro-row">' +
+      '<div class="oro-f"><label>Actual date</label><input type="date" id="mod-actual-date" class="oro-in" /></div>' +
+      '<div class="oro-f"><label>Actual amount<span id="calc-preview-mod-actual-amount" class="oro-pv hidden"></span></label>' + inp("mod-actual-amount", mathAttrs) + '</div>' +
+      '</div>' +
+      '<div class="oro-f relative"><label>Description *</label>' +
+      '<input type="text" id="mod-task" required autocomplete="off" class="oro-in" oninput="filterTaskDropdown(\'mod-task\')" onkeydown="handleTaskKeydown(event,\'mod-task\')" />' +
+      '<div id="mod-task-dropdown" class="cat-combo-menu oro-dd hidden"></div></div>' +
+      '<div class="oro-row">' +
+      '<div class="oro-f relative"><label>Category *</label>' +
+      '<input type="text" id="mod-cat1" required autocomplete="off" class="oro-in" onfocus="openCategoryDropdown(\'mod-cat1\')" oninput="filterCategoryDropdown(\'mod-cat1\');mirrorCategoryToAlt(\'mod-cat1\',\'mod-cat2\')" onkeydown="handleCategoryKeydown(event,\'mod-cat1\',\'mod-cat2\')" />' +
+      '<div id="mod-cat1-dropdown" class="cat-combo-menu oro-dd hidden"></div></div>' +
+      '<div class="oro-f relative"><label>Alt category</label>' +
+      '<input type="text" id="mod-cat2" autocomplete="off" class="oro-in" onfocus="openCategoryDropdown(\'mod-cat2\')" oninput="this.dataset.customized=\'true\';filterCategoryDropdown(\'mod-cat2\')" onkeydown="handleCategoryKeydown(event,\'mod-cat2\')" />' +
+      '<div id="mod-cat2-dropdown" class="cat-combo-menu oro-dd hidden"></div></div>' +
+      '</div>' +
+      '<div class="oro-row">' +
+      '<div class="oro-f"><label>Budget date</label><input type="date" id="mod-budget-date" class="oro-in" /></div>' +
+      '<div class="oro-f"><label>Budget amount<span id="calc-preview-mod-budget-amount" class="oro-pv hidden"></span></label>' + inp("mod-budget-amount", mathAttrs) + '</div>' +
+      '</div>' +
+      '<div class="oro-row">' +
+      '<div class="oro-f"><label>Income</label>' + inp("mod-income") + '</div>' +
+      '<div class="oro-f"><label>Investment</label>' + inp("mod-investment") + '</div>' +
+      '<div class="oro-f"><label>USD</label>' + inp("mod-usd") + '</div>' +
+      '<div class="oro-f"><label>GBP</label>' + inp("mod-gbp") + '</div>' +
+      '</div>' +
+      '<div class="oro-f"><label>Remarks</label><input type="text" id="mod-remarks" class="oro-in" /></div>' +
+      '</div>' +
+      '<div class="oro-foot"><button type="button" onclick="closeActualizeModal()">Cancel</button><button type="submit">Save</button></div>' +
+      '</form></div>';
+  }
+
+  var origOpen = openActualizeModal;
+  openActualizeModal = function (id) {
+    origOpen(id);
+    var m = document.getElementById("actualize-modal");
+    if (m && !m.classList.contains("hidden")) {
+      document.body.style.overflow = "hidden";
+      var fab = document.getElementById("mobile-fab-entry");
+      if (fab) fab.style.display = "none";
+    }
+  };
+  var origClose = closeActualizeModal;
+  closeActualizeModal = function () {
+    origClose();
+    document.body.style.overflow = "";
+    var fab = document.getElementById("mobile-fab-entry");
+    if (fab) fab.style.display = "";
+  };
+
+  /* ---------- 2. "This Month" status (full month, NOT as-of-today) ---------- */
+  function curYM() { var d = new Date(); return { y: String(d.getFullYear()), m: MONTHS_SHORT[d.getMonth()] }; }
+
+  function monthStats() {
+    var c = curYM();
+    var s = { budget: 0, spent: 0, income: 0, invest: 0, pendCount: 0, pendAmt: 0, overdue: 0 };
+    records.forEach(function (r) {
+      var y = r.expenseYear || r.budgetYear || r.incomeYear || r.investmentYear;
+      var m = r.expenseMonth || r.budgetMonth || r.incomeMonth || r.investmentMonth;
+      if (y !== c.y || m !== c.m) return;
+      s.budget += r.budgetAmount || 0;
+      s.spent += r.actualAmount || 0;
+      s.income += r.income || 0;
+      s.invest += r.investment || 0;
+      if (r.payment === "Pending" && (r.budgetAmount || 0) > 0) {
+        s.pendCount++;
+        s.pendAmt += r.budgetAmount || 0;
+        if (isRecordOverdue(r)) s.overdue++;
+      }
+    });
+    return s;
+  }
+
+  function stripHTML(page) {
+    var s = monthStats();
+    var label = new Date().toLocaleString("en-US", { month: "long", year: "numeric" });
+    var bal = s.budget - s.spent;
+    var btns = page === "home" ? "" :
+      '<div class="oro-ms-b"><button type="button" onclick="oroShowThisMonth(\'' + page + '\')">This month</button>' +
+      '<button type="button" onclick="oroShowAllTime(\'' + page + '\')">All</button></div>';
+    return '<div class="oro-ms-h"><div class="oro-ms-t">This month — ' + label +
+      '<small>Full month, including upcoming items</small></div>' + btns + '</div>' +
+      '<div class="oro-ms-g">' +
+      '<div class="oro-ms-c"><span>Budgeted</span><b>' + formatMoney(s.budget) + '</b></div>' +
+      '<div class="oro-ms-c"><span>Spent</span><b>' + formatMoney(s.spent) + '</b></div>' +
+      '<div class="oro-ms-c"><span>Balance</span><b style="color:' + (bal < 0 ? "#e11d48" : "#059669") + '">' + formatMoney(bal) + '</b></div>' +
+      '<div class="oro-ms-c"><span>Income</span><b style="color:#0284c7">' + formatMoney(s.income) + '</b></div>' +
+      '<div class="oro-ms-c"><span>Invested</span><b style="color:#059669">' + formatMoney(s.invest) + '</b></div>' +
+      '<div class="oro-ms-c"><span>Pending</span><b>' + s.pendCount + '</b><i>' + formatMoney(s.pendAmt) +
+      (s.overdue ? ' • ' + s.overdue + ' overdue' : '') + '</i></div></div>';
+  }
+
+  function ensureStrip(page) {
+    var sec = document.getElementById("page-" + page);
+    if (!sec) return;
+    var el = document.getElementById("oro-ms-" + page);
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "oro-ms-" + page;
+      el.className = "oro-ms";
+      sec.insertBefore(el, page === "home" ? sec.children[1] || null : sec.firstChild);
+    }
+    el.innerHTML = stripHTML(page);
+  }
+
+  function updateMonthStrips() {
+    try { ensureStrip("dashboard"); ensureStrip("ledger"); ensureStrip("home"); } catch (e) { console.warn(e); }
+  }
+
+  window.oroShowThisMonth = function (page) {
+    var c = curYM();
+    var yrs = getDashSortedYearsAsc();
+    var Y = page === "ledger" ? excludedLedgerYears : excludedDashYears;
+    var M = page === "ledger" ? excludedLedgerMonths : excludedDashMonths;
+    Y.clear(); M.clear();
+    yrs.forEach(function (y) { if (y !== c.y) Y.add(y); });
+    MONTHS_SHORT.forEach(function (m) { if (m !== c.m) M.add(m); });
+    if (page === "dashboard") {
+      var cb = document.getElementById("dash-as-of-today");
+      if (cb) cb.checked = false;
+    }
+    populateDropdowns();
+    if (page === "ledger") applyLedgerFilters(); else renderDashboard();
+  };
+
+  window.oroShowAllTime = function (page) {
+    if (page === "dashboard") { resetDashboardFilters(); return; }
+    excludedLedgerYears.clear(); excludedLedgerMonths.clear();
+    excludedLedgerCategories.clear(); excludedLedgerAltCategories.clear();
+    populateDropdowns();
+    applyLedgerFilters();
+  };
+
+  var origRefresh = refreshAllViews;
+  refreshAllViews = function () { origRefresh(); updateMonthStrips(); };
+  var origNav = navigateTo;
+  navigateTo = function (v, o) { origNav(v, o); updateMonthStrips(); };
+
+  updateMonthStrips();
+})();
+</script>
 </body>
 </html>
