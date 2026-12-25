@@ -4469,9 +4469,14 @@ if ("serviceWorker" in navigator) {
   });
 }
 </script>
-  <script>
-/* ===== ORO FIX PACK 2 — edit pop-up + This Month view (paste BELOW fix pack 1, above </body>) ===== */
+ <script>
+/* ===== ORO FIX PACK 3 (replaces fix pack 2) ===== */
 (function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var FULL = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+  var mode = { dashboard: null, ledger: null };   /* {y, mi} = a single month, null = all / custom */
+  var ledgerLimit = 100, ledgerFull = false, lastMobile = null;
+
   /* ---------- styles ---------- */
   var css = document.createElement("style");
   css.textContent =
@@ -4488,184 +4493,405 @@ if ("serviceWorker" in navigator) {
     ".oro-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}" +
     ".oro-f{position:relative}.oro-f label{display:block;font-size:11px;font-weight:700;color:#475569;margin-bottom:4px}" +
     ".oro-in{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid #cbd5e1;border-radius:12px;background:#f8fafc;color:#0f172a;font-size:16px;outline:none}" +
-    ".oro-in:focus{border-color:#10b981;background:#fff}" +
-    ".oro-pv{margin-left:6px;color:#047857;font-weight:800}" +
+    ".oro-in:focus{border-color:#10b981;background:#fff}.oro-pv{margin-left:6px;color:#047857;font-weight:800}" +
     ".oro-dd{position:absolute;left:0;right:0;top:100%;margin-top:4px;z-index:5;max-height:180px;overflow-y:auto;background:#fff;border:1px solid #e2e8f0;border-radius:12px;box-shadow:0 10px 25px rgba(0,0,0,.15);padding:4px 0}" +
     ".oro-foot{display:flex;gap:10px;padding:12px 18px calc(12px + env(safe-area-inset-bottom,0px));border-top:1px solid #e2e8f0;background:#fff}" +
     ".oro-foot button{padding:13px;border-radius:14px;font-size:14px;font-weight:800;cursor:pointer;border:1px solid #cbd5e1;background:#fff;color:#334155;flex:1}" +
     ".oro-foot button[type=submit]{flex:2;background:#059669;border-color:#059669;color:#fff}" +
+    ".oro-foot .oro-del{flex:0 0 auto;padding:13px 16px;color:#e11d48;background:#fff1f2;border-color:#fecdd3}" +
+    /* month bar + filters */
+    ".oro-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:10px}" +
+    ".oro-bar button{border:1px solid #cbd5e1;background:#f8fafc;color:#334155;border-radius:10px;padding:7px 11px;font-size:12px;font-weight:800;cursor:pointer}" +
+    ".oro-bar button.oro-on{background:#0f172a;color:#fff;border-color:#0f172a}" +
+    ".oro-mlabel{font-size:13px;font-weight:800;min-width:120px;text-align:center;color:#0f172a}" +
+    ".oro-fbtn{display:none}.oro-searchrow{margin-bottom:10px}.oro-searchrow input{width:100%;box-sizing:border-box}" +
+    "@media(max-width:767px){.oro-fgrid{display:none!important}.oro-fgrid.oro-open{display:grid!important}.oro-bar .oro-fbtn{display:inline-block}}" +
+    /* ledger list */
+    ".oro-sum{padding:10px 14px 4px;font-size:11px;font-weight:700;color:#64748b}.oro-cards{display:none;padding:6px 10px 10px}" +
+    ".oro-card{border:1px solid #e2e8f0;border-radius:14px;padding:10px 12px;margin-bottom:8px;background:#fff;cursor:pointer}" +
+    ".oro-c1{display:flex;justify-content:space-between;gap:10px;align-items:baseline}" +
+    ".oro-c1 b{font-size:13px;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}" +
+    ".oro-c1 span{font-size:13px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}" +
+    ".oro-c2{display:flex;justify-content:space-between;gap:8px;margin-top:4px;font-size:11px;color:#64748b}" +
+    ".oro-c3{margin-top:3px;font-size:10px;color:#94a3b8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
+    ".oro-more{display:none;width:calc(100% - 20px);margin:6px 10px 12px;padding:11px;border-radius:12px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:800;font-size:12px;color:#334155;cursor:pointer}" +
+    "tr[data-id]{cursor:pointer}tr[data-id]:active,.oro-card:active{background:#e0e7ff!important}#drilldown-list>div{cursor:pointer}" +
+    ".oro-undo{pointer-events:auto;background:#0f172a;color:#fff;border-radius:16px;padding:10px 14px;font-size:12px;font-weight:700;display:flex;gap:12px;align-items:center}" +
+    ".oro-undo button{background:#fff;color:#0f172a;border:0;border-radius:10px;padding:5px 10px;font-weight:800;cursor:pointer}" +
+    /* dark */
     ".dark .oro-sheet{background:#0f172a;color:#f1f5f9}.dark .oro-info{background:#1e293b;color:#cbd5e1}" +
     ".dark .oro-f label{color:#94a3b8}.dark .oro-in{background:#1e293b;border-color:#334155;color:#f1f5f9}" +
     ".dark .oro-dd{background:#0f172a;border-color:#334155}.dark .oro-foot{background:#0f172a;border-color:#1e293b}" +
     ".dark .oro-foot button{background:#1e293b;border-color:#334155;color:#e2e8f0}.dark .oro-foot button[type=submit]{background:#059669;color:#fff}" +
-    /* month strip */
-    ".oro-ms{background:#fff;border:1px solid #e2e8f0;border-radius:20px;padding:12px 14px}" +
-    ".oro-ms-h{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px}" +
-    ".oro-ms-t{font-size:13px;font-weight:800;color:#0f172a}.oro-ms-t small{display:block;font-size:10px;font-weight:600;color:#94a3b8}" +
-    ".oro-ms-b{display:flex;gap:6px}.oro-ms-b button{border:1px solid #cbd5e1;background:#f8fafc;color:#334155;border-radius:10px;padding:6px 10px;font-size:11px;font-weight:800;cursor:pointer}" +
-    ".oro-ms-g{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}@media(min-width:768px){.oro-ms-g{grid-template-columns:repeat(6,1fr)}}" +
-    ".oro-ms-c{background:#f8fafc;border-radius:12px;padding:8px 10px;min-width:0}" +
-    ".oro-ms-c span{display:block;font-size:9px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:#94a3b8}" +
-    ".oro-ms-c b{display:block;font-size:14px;font-weight:800;color:#0f172a;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis}" +
-    ".oro-ms-c i{display:block;font-size:10px;font-style:normal;color:#64748b}" +
-    ".dark .oro-ms{background:#0f172a;border-color:#1e293b}.dark .oro-ms-t{color:#f1f5f9}.dark .oro-ms-c{background:#1e293b}" +
-    ".dark .oro-ms-c b{color:#f1f5f9}.dark .oro-ms-b button{background:#1e293b;border-color:#334155;color:#e2e8f0}";
+    ".dark .oro-foot .oro-del{background:#3f0d1a;border-color:#7f1d3a;color:#fb7185}" +
+    ".dark .oro-bar button{background:#1e293b;border-color:#334155;color:#e2e8f0}.dark .oro-bar button.oro-on{background:#fff;color:#0f172a}" +
+    ".dark .oro-mlabel{color:#f1f5f9}.dark .oro-card{background:#0f172a;border-color:#1e293b}.dark .oro-c1 b{color:#f1f5f9}" +
+    ".dark .oro-more{background:#1e293b;border-color:#334155;color:#e2e8f0}";
   document.head.appendChild(css);
 
-  /* ---------- 1. rebuild the broken edit pop-up ---------- */
-  var modal = document.getElementById("actualize-modal");
+  /* ---------- edit pop-up (rebuilt, with Delete) ---------- */
+  var modal = $("actualize-modal");
   if (modal) {
-    var wasHidden = modal.classList.contains("hidden");
-    modal.className = wasHidden ? "hidden" : "";
+    modal.className = modal.classList.contains("hidden") ? "hidden" : "";
     var inp = function (id, extra) {
       return '<input type="text" id="' + id + '" class="oro-in" inputmode="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" ' + (extra || 'onblur="commitMathInput(this)"') + ' />';
     };
-    var mathAttrs = 'onblur="commitMathInput(this)" oninput="previewMathInput(this)" onkeydown="handleMathKeydown(event,this)"';
+    var math = 'onblur="commitMathInput(this)" oninput="previewMathInput(this)" onkeydown="handleMathKeydown(event,this)"';
     modal.innerHTML =
       '<div class="oro-sheet" role="dialog">' +
       '<div class="oro-head"><h3 id="modal-title">Update Record</h3><button type="button" class="oro-x" onclick="closeActualizeModal()" aria-label="Close">✕</button></div>' +
-      '<form id="modal-edit-form" class="oro-form" onsubmit="handleModalRecordSave(event)">' +
-      '<input type="hidden" id="mod-id" />' +
+      '<form id="modal-edit-form" class="oro-form" onsubmit="handleModalRecordSave(event)"><input type="hidden" id="mod-id" />' +
       '<div class="oro-body">' +
       '<div class="oro-info"><span>Budget date: <b id="mod-info-bdate">—</b></span><span>Budgeted: <b id="mod-info-bamt">0.00</b></span></div>' +
-      '<div class="oro-row">' +
-      '<div class="oro-f"><label>Actual date</label><input type="date" id="mod-actual-date" class="oro-in" /></div>' +
-      '<div class="oro-f"><label>Actual amount<span id="calc-preview-mod-actual-amount" class="oro-pv hidden"></span></label>' + inp("mod-actual-amount", mathAttrs) + '</div>' +
-      '</div>' +
-      '<div class="oro-f relative"><label>Description *</label>' +
-      '<input type="text" id="mod-task" required autocomplete="off" class="oro-in" oninput="filterTaskDropdown(\'mod-task\')" onkeydown="handleTaskKeydown(event,\'mod-task\')" />' +
-      '<div id="mod-task-dropdown" class="cat-combo-menu oro-dd hidden"></div></div>' +
-      '<div class="oro-row">' +
-      '<div class="oro-f relative"><label>Category *</label>' +
-      '<input type="text" id="mod-cat1" required autocomplete="off" class="oro-in" onfocus="openCategoryDropdown(\'mod-cat1\')" oninput="filterCategoryDropdown(\'mod-cat1\');mirrorCategoryToAlt(\'mod-cat1\',\'mod-cat2\')" onkeydown="handleCategoryKeydown(event,\'mod-cat1\',\'mod-cat2\')" />' +
-      '<div id="mod-cat1-dropdown" class="cat-combo-menu oro-dd hidden"></div></div>' +
-      '<div class="oro-f relative"><label>Alt category</label>' +
-      '<input type="text" id="mod-cat2" autocomplete="off" class="oro-in" onfocus="openCategoryDropdown(\'mod-cat2\')" oninput="this.dataset.customized=\'true\';filterCategoryDropdown(\'mod-cat2\')" onkeydown="handleCategoryKeydown(event,\'mod-cat2\')" />' +
-      '<div id="mod-cat2-dropdown" class="cat-combo-menu oro-dd hidden"></div></div>' +
-      '</div>' +
-      '<div class="oro-row">' +
-      '<div class="oro-f"><label>Budget date</label><input type="date" id="mod-budget-date" class="oro-in" /></div>' +
-      '<div class="oro-f"><label>Budget amount<span id="calc-preview-mod-budget-amount" class="oro-pv hidden"></span></label>' + inp("mod-budget-amount", mathAttrs) + '</div>' +
-      '</div>' +
-      '<div class="oro-row">' +
-      '<div class="oro-f"><label>Income</label>' + inp("mod-income") + '</div>' +
-      '<div class="oro-f"><label>Investment</label>' + inp("mod-investment") + '</div>' +
-      '<div class="oro-f"><label>USD</label>' + inp("mod-usd") + '</div>' +
-      '<div class="oro-f"><label>GBP</label>' + inp("mod-gbp") + '</div>' +
-      '</div>' +
-      '<div class="oro-f"><label>Remarks</label><input type="text" id="mod-remarks" class="oro-in" /></div>' +
-      '</div>' +
-      '<div class="oro-foot"><button type="button" onclick="closeActualizeModal()">Cancel</button><button type="submit">Save</button></div>' +
+      '<div class="oro-row"><div class="oro-f"><label>Actual date</label><input type="date" id="mod-actual-date" class="oro-in" /></div>' +
+      '<div class="oro-f"><label>Actual amount<span id="calc-preview-mod-actual-amount" class="oro-pv hidden"></span></label>' + inp("mod-actual-amount", math) + '</div></div>' +
+      '<div class="oro-f relative"><label>Description *</label><input type="text" id="mod-task" required autocomplete="off" class="oro-in" oninput="filterTaskDropdown(\'mod-task\')" onkeydown="handleTaskKeydown(event,\'mod-task\')" /><div id="mod-task-dropdown" class="cat-combo-menu oro-dd hidden"></div></div>' +
+      '<div class="oro-row"><div class="oro-f relative"><label>Category *</label><input type="text" id="mod-cat1" required autocomplete="off" class="oro-in" onfocus="openCategoryDropdown(\'mod-cat1\')" oninput="filterCategoryDropdown(\'mod-cat1\');mirrorCategoryToAlt(\'mod-cat1\',\'mod-cat2\')" onkeydown="handleCategoryKeydown(event,\'mod-cat1\',\'mod-cat2\')" /><div id="mod-cat1-dropdown" class="cat-combo-menu oro-dd hidden"></div></div>' +
+      '<div class="oro-f relative"><label>Alt category</label><input type="text" id="mod-cat2" autocomplete="off" class="oro-in" onfocus="openCategoryDropdown(\'mod-cat2\')" oninput="this.dataset.customized=\'true\';filterCategoryDropdown(\'mod-cat2\')" onkeydown="handleCategoryKeydown(event,\'mod-cat2\')" /><div id="mod-cat2-dropdown" class="cat-combo-menu oro-dd hidden"></div></div></div>' +
+      '<div class="oro-row"><div class="oro-f"><label>Budget date</label><input type="date" id="mod-budget-date" class="oro-in" /></div>' +
+      '<div class="oro-f"><label>Budget amount<span id="calc-preview-mod-budget-amount" class="oro-pv hidden"></span></label>' + inp("mod-budget-amount", math) + '</div></div>' +
+      '<div class="oro-row"><div class="oro-f"><label>Income</label>' + inp("mod-income") + '</div><div class="oro-f"><label>Investment</label>' + inp("mod-investment") + '</div>' +
+      '<div class="oro-f"><label>USD</label>' + inp("mod-usd") + '</div><div class="oro-f"><label>GBP</label>' + inp("mod-gbp") + '</div></div>' +
+      '<div class="oro-f"><label>Remarks</label><input type="text" id="mod-remarks" class="oro-in" /></div></div>' +
+      '<div class="oro-foot"><button type="button" class="oro-del" onclick="oroDeleteFromModal()">Delete</button><button type="button" onclick="closeActualizeModal()">Cancel</button><button type="submit">Save</button></div>' +
       '</form></div>';
   }
 
   var origOpen = openActualizeModal;
   openActualizeModal = function (id) {
     origOpen(id);
-    var m = document.getElementById("actualize-modal");
+    var m = $("actualize-modal");
     if (m && !m.classList.contains("hidden")) {
       document.body.style.overflow = "hidden";
-      var fab = document.getElementById("mobile-fab-entry");
-      if (fab) fab.style.display = "none";
+      var fab = $("mobile-fab-entry"); if (fab) fab.style.display = "none";
     }
   };
   var origClose = closeActualizeModal;
   closeActualizeModal = function () {
     origClose();
     document.body.style.overflow = "";
-    var fab = document.getElementById("mobile-fab-entry");
-    if (fab) fab.style.display = "";
+    var fab = $("mobile-fab-entry"); if (fab) fab.style.display = "";
   };
 
-  /* ---------- 2. "This Month" status (full month, NOT as-of-today) ---------- */
-  function curYM() { var d = new Date(); return { y: String(d.getFullYear()), m: MONTHS_SHORT[d.getMonth()] }; }
-
-  function monthStats() {
-    var c = curYM();
-    var s = { budget: 0, spent: 0, income: 0, invest: 0, pendCount: 0, pendAmt: 0, overdue: 0 };
-    records.forEach(function (r) {
-      var y = r.expenseYear || r.budgetYear || r.incomeYear || r.investmentYear;
-      var m = r.expenseMonth || r.budgetMonth || r.incomeMonth || r.investmentMonth;
-      if (y !== c.y || m !== c.m) return;
-      s.budget += r.budgetAmount || 0;
-      s.spent += r.actualAmount || 0;
-      s.income += r.income || 0;
-      s.invest += r.investment || 0;
-      if (r.payment === "Pending" && (r.budgetAmount || 0) > 0) {
-        s.pendCount++;
-        s.pendAmt += r.budgetAmount || 0;
-        if (isRecordOverdue(r)) s.overdue++;
-      }
-    });
-    return s;
+  /* ---------- delete: confirm + undo ---------- */
+  var baseDelete = deleteRecord;
+  function undoToast(rec) {
+    var box = $("toast-container"); if (!box) return;
+    var t = document.createElement("div");
+    t.className = "oro-undo";
+    t.innerHTML = '<span>Record deleted</span><button type="button">Undo</button>';
+    t.querySelector("button").onclick = function () {
+      records.push(rec);
+      markRecordDirtyForManualSync(rec.id);
+      saveRecordsToStorage();
+      refreshAllViews();
+      t.remove();
+      showToast("Record restored", "success");
+    };
+    box.appendChild(t);
+    setTimeout(function () { t.remove(); }, 6000);
   }
-
-  function stripHTML(page) {
-    var s = monthStats();
-    var label = new Date().toLocaleString("en-US", { month: "long", year: "numeric" });
-    var bal = s.budget - s.spent;
-    var btns = page === "home" ? "" :
-      '<div class="oro-ms-b"><button type="button" onclick="oroShowThisMonth(\'' + page + '\')">This month</button>' +
-      '<button type="button" onclick="oroShowAllTime(\'' + page + '\')">All</button></div>';
-    return '<div class="oro-ms-h"><div class="oro-ms-t">This month — ' + label +
-      '<small>Full month, including upcoming items</small></div>' + btns + '</div>' +
-      '<div class="oro-ms-g">' +
-      '<div class="oro-ms-c"><span>Budgeted</span><b>' + formatMoney(s.budget) + '</b></div>' +
-      '<div class="oro-ms-c"><span>Spent</span><b>' + formatMoney(s.spent) + '</b></div>' +
-      '<div class="oro-ms-c"><span>Balance</span><b style="color:' + (bal < 0 ? "#e11d48" : "#059669") + '">' + formatMoney(bal) + '</b></div>' +
-      '<div class="oro-ms-c"><span>Income</span><b style="color:#0284c7">' + formatMoney(s.income) + '</b></div>' +
-      '<div class="oro-ms-c"><span>Invested</span><b style="color:#059669">' + formatMoney(s.invest) + '</b></div>' +
-      '<div class="oro-ms-c"><span>Pending</span><b>' + s.pendCount + '</b><i>' + formatMoney(s.pendAmt) +
-      (s.overdue ? ' • ' + s.overdue + ' overdue' : '') + '</i></div></div>';
-  }
-
-  function ensureStrip(page) {
-    var sec = document.getElementById("page-" + page);
-    if (!sec) return;
-    var el = document.getElementById("oro-ms-" + page);
-    if (!el) {
-      el = document.createElement("div");
-      el.id = "oro-ms-" + page;
-      el.className = "oro-ms";
-      sec.insertBefore(el, page === "home" ? sec.children[1] || null : sec.firstChild);
+  function doDelete(id) {
+    var rec = records.find(function (r) { return r.id === id; });
+    if (!rec) return;
+    baseDelete(id);
+    undoToast(rec);
+    syncBadge();
+    var dr = $("category-drilldown-drawer");
+    if (activeDrilldownContext && dr && !dr.classList.contains("hidden")) {
+      openCategoryDrilldown(activeDrilldownContext.categoryName, activeDrilldownContext.dimension);
     }
-    el.innerHTML = stripHTML(page);
   }
+  deleteRecord = function (id) {
+    var rec = records.find(function (r) { return r.id === id; });
+    if (!rec) return;
+    if (!confirm('Delete "' + rec.task + '"?')) return;
+    doDelete(id);
+  };
+  window.oroDeleteFromModal = function () {
+    var id = $("mod-id").value;
+    var rec = records.find(function (r) { return r.id === id; });
+    if (!rec) return;
+    if (!confirm('Delete "' + rec.task + '"?')) return;
+    closeActualizeModal();
+    doDelete(id);
+  };
 
-  function updateMonthStrips() {
-    try { ensureStrip("dashboard"); ensureStrip("ledger"); ensureStrip("home"); } catch (e) { console.warn(e); }
+  /* ---------- month filter: default view, arrows, This month, All ---------- */
+  function sets(page) {
+    return page === "ledger" ? { Y: excludedLedgerYears, M: excludedLedgerMonths } : { Y: excludedDashYears, M: excludedDashMonths };
   }
-
-  window.oroShowThisMonth = function (page) {
-    var c = curYM();
+  function applyMonth(page, y, mi) {
+    var s = sets(page); y = String(y);
+    s.Y.clear(); s.M.clear();
     var yrs = getDashSortedYearsAsc();
-    var Y = page === "ledger" ? excludedLedgerYears : excludedDashYears;
-    var M = page === "ledger" ? excludedLedgerMonths : excludedDashMonths;
-    Y.clear(); M.clear();
-    yrs.forEach(function (y) { if (y !== c.y) Y.add(y); });
-    MONTHS_SHORT.forEach(function (m) { if (m !== c.m) M.add(m); });
-    if (page === "dashboard") {
-      var cb = document.getElementById("dash-as-of-today");
-      if (cb) cb.checked = false;
-    }
+    if (yrs.indexOf(y) < 0) yrs.push(y);
+    yrs.forEach(function (v) { if (v !== y) s.Y.add(v); });
+    MONTHS_SHORT.forEach(function (m, i) { if (i !== mi) s.M.add(m); });
+    mode[page] = { y: y, mi: mi };
+    if (page === "dashboard") { var cb = $("dash-as-of-today"); if (cb) cb.checked = false; }
+    else ledgerLimit = 100;
     populateDropdowns();
     if (page === "ledger") applyLedgerFilters(); else renderDashboard();
+    syncBars();
+  }
+  function now() { var d = new Date(); return { y: String(d.getFullYear()), mi: d.getMonth() }; }
+  window.oroThisMonth = function (p) { var n = now(); applyMonth(p, n.y, n.mi); };
+  window.oroStep = function (p, d) {
+    var b = mode[p] || now();
+    var mi = b.mi + d, y = parseInt(b.y, 10);
+    if (mi < 0) { mi = 11; y--; } else if (mi > 11) { mi = 0; y++; }
+    applyMonth(p, y, mi);
+  };
+  window.oroAll = function (p) {
+    mode[p] = null;
+    if (p === "dashboard") { resetDashboardFilters(); }
+    else {
+      excludedLedgerYears.clear(); excludedLedgerMonths.clear();
+      excludedLedgerCategories.clear(); excludedLedgerAltCategories.clear();
+      ledgerLimit = 100; populateDropdowns(); applyLedgerFilters();
+    }
+    syncBars();
+  };
+  window.oroToggleFilters = function (p) {
+    var g = document.querySelector("#page-" + p + " .oro-fgrid"); if (g) g.classList.toggle("oro-open");
+  };
+  window.oroToggleFull = function () { ledgerFull = !ledgerFull; applyLedgerFilters(); };
+
+  function syncBars() {
+    ["dashboard", "ledger"].forEach(function (p) {
+      var l = $("oro-mlabel-" + p); if (!l) return;
+      var m = mode[p], s = sets(p), n = now();
+      l.textContent = m ? FULL[m.mi] + " " + m.y : ((s.Y.size || s.M.size) ? "Custom filter" : "All time");
+      var t = $("oro-btn-this-" + p), a = $("oro-btn-all-" + p);
+      if (t) t.classList.toggle("oro-on", !!(m && m.y === n.y && m.mi === n.mi));
+      if (a) a.classList.toggle("oro-on", !m && !s.Y.size && !s.M.size);
+    });
+    var fb = $("oro-btn-full"); if (fb) fb.textContent = ledgerFull ? "List" : "Table";
+  }
+
+  function dropMode(name, page, always) {
+    var f = window[name];
+    window[name] = function (dim) {
+      if (always || dim === "year" || dim === "month") mode[page] = null;
+      var r = f.apply(this, arguments); syncBars(); return r;
+    };
+  }
+  dropMode("toggleDashFilterItem", "dashboard"); dropMode("setAllDashFilterItems", "dashboard");
+  dropMode("resetDashboardFilters", "dashboard", true);
+  dropMode("toggleLedgerFilterItem", "ledger"); dropMode("setAllLedgerFilterItems", "ledger");
+  var rdPrev = renderDashboard;
+  renderDashboard = function () { rdPrev.apply(this, arguments); syncBars(); };
+
+  function barHTML(p) {
+    return '<button type="button" onclick="oroStep(\'' + p + '\',-1)" aria-label="Previous month">◀</button>' +
+      '<span class="oro-mlabel" id="oro-mlabel-' + p + '">This month</span>' +
+      '<button type="button" onclick="oroStep(\'' + p + '\',1)" aria-label="Next month">▶</button>' +
+      '<button type="button" id="oro-btn-this-' + p + '" onclick="oroThisMonth(\'' + p + '\')">This month</button>' +
+      '<button type="button" id="oro-btn-all-' + p + '" onclick="oroAll(\'' + p + '\')">All</button>' +
+      '<button type="button" class="oro-fbtn" onclick="oroToggleFilters(\'' + p + '\')">Filters ▾</button>' +
+      (p === "ledger" ? '<button type="button" class="oro-fbtn" id="oro-btn-full" onclick="oroToggleFull()">Table</button>' : "");
+  }
+  function buildBars() {
+    var dc = document.querySelector("#page-dashboard > div");
+    if (dc && !$("oro-bar-dashboard")) {
+      var g = dc.querySelector(".grid.grid-cols-2"); if (g) g.classList.add("oro-fgrid");
+      var b = document.createElement("div"); b.id = "oro-bar-dashboard"; b.className = "oro-bar"; b.innerHTML = barHTML("dashboard");
+      dc.insertBefore(b, dc.firstChild);
+    }
+    var lc = document.querySelector("#page-ledger > div");
+    if (lc && !$("oro-bar-ledger")) {
+      var lg = lc.querySelector(".grid.grid-cols-2"); if (lg) lg.classList.add("oro-fgrid");
+      var lb = document.createElement("div"); lb.id = "oro-bar-ledger"; lb.className = "oro-bar"; lb.innerHTML = barHTML("ledger");
+      var sr = document.createElement("div"); sr.className = "oro-searchrow";
+      var si = $("filter-search"); if (si) sr.appendChild(si);
+      lc.insertBefore(lb, lg || null); lc.insertBefore(sr, lg || null);
+    }
+  }
+
+  /* ---------- Ledger: newest first, compact list on phones, tap to edit ---------- */
+  var COLS = [["actualDate","t"],["task","k"],["cat1","t"],["cat2","t"],["actualAmount","m"],["balanceToPay","b"],["income","p","text-sky-600"],["investment","p","text-emerald-600"],["usd","p"],["gbp","p"],["budgetedDate","t"],["budgetAmount","m"],["recurring","t"],["frequency","t"],["fromDate","t"],["toDate","t"],["compliance","t"],["payment","s"],["incomeYear","t"],["incomeMonth","t"],["investmentYear","t"],["investmentMonth","t"],["budgetYear","t"],["budgetMonth","t"],["expenseYear","t"],["expenseMonth","t"],["remarks","r"]];
+  function cell(r, c) {
+    var v = r[c[0]], t = c[1], b = '<td class="py-2.5 px-3';
+    if (t === "k") return b + ' font-bold text-slate-900 dark:text-white bg-white dark:bg-slate-900 sticky-col-task">' + escapeHtml(v) + "</td>";
+    if (t === "m") return b + ' text-right tabular-nums">' + (v !== null && v !== undefined ? formatMoney(v) : "") + "</td>";
+    if (t === "b") return b + ' text-right tabular-nums">' + formatMoney(v) + "</td>";
+    if (t === "p") return b + " text-right tabular-nums " + (c[2] || "") + '">' + (v ? formatMoney(v) : "") + "</td>";
+    if (t === "s") return b + " font-bold " + (v === "Pending" ? "text-amber-600" : "text-emerald-600") + '">' + escapeHtml(v) + "</td>";
+    if (t === "r") return b + ' text-slate-500">' + escapeHtml(v) + "</td>";
+    return b + '">' + escapeHtml(v) + "</td>";
+  }
+  function mainAmt(r) {
+    if (r.actualAmount !== null && r.actualAmount !== undefined) return formatMoney(r.actualAmount);
+    if (r.income) return "+ " + formatMoney(r.income);
+    if (r.investment) return formatMoney(r.investment);
+    if (r.budgetAmount !== null && r.budgetAmount !== undefined) return formatMoney(r.budgetAmount);
+    return "—";
+  }
+  function ledgerSetup() {
+    var tb = $("ledger-tbody"); if (!tb || $("oro-ledger-cards")) return;
+    var wrap = tb.closest(".overflow-x-auto"), host = wrap.parentNode;
+    var sum = document.createElement("div"); sum.id = "oro-ledger-summary"; sum.className = "oro-sum";
+    var cards = document.createElement("div"); cards.id = "oro-ledger-cards"; cards.className = "oro-cards";
+    var more = document.createElement("button"); more.id = "oro-ledger-more"; more.type = "button"; more.className = "oro-more";
+    more.onclick = function () { ledgerLimit += 100; applyLedgerFilters(); };
+    host.insertBefore(sum, wrap); host.insertBefore(cards, wrap); host.appendChild(more);
+    var onTap = function (e) {
+      var b = e.target.closest("button[data-del]");
+      if (b) { deleteRecord(b.getAttribute("data-del")); return; }
+      var el = e.target.closest("[data-id]");
+      if (el) openActualizeModal(el.getAttribute("data-id"));
+    };
+    tb.addEventListener("click", onTap);
+    cards.addEventListener("click", onTap);
+  }
+  applyLedgerFilters = function () {
+    ledgerSetup();
+    var tbody = $("ledger-tbody"), emptyEl = $("ledger-empty"), cards = $("oro-ledger-cards");
+    var sumEl = $("oro-ledger-summary"), more = $("oro-ledger-more");
+    if (!tbody || !cards) return;
+    var wrap = tbody.closest(".overflow-x-auto");
+    var pF = ($("filter-payment") || {}).value || "ALL", tF = ($("filter-tag") || {}).value || "ALL";
+    var qF = (($("filter-search") || {}).value || "").trim().toLowerCase();
+    var list = records.filter(function (r) {
+      var yr = r.expenseYear || r.budgetYear || r.incomeYear || r.investmentYear;
+      var mo = r.expenseMonth || r.budgetMonth || r.incomeMonth || r.investmentMonth;
+      if (yr && excludedLedgerYears.has(yr)) return false;
+      if (!yr && excludedLedgerYears.size > 0) return false;
+      if (mo && excludedLedgerMonths.has(mo)) return false;
+      if (!mo && excludedLedgerMonths.size > 0) return false;
+      if (excludedLedgerCategories.has(r.cat1 || "Uncategorized")) return false;
+      if (excludedLedgerAltCategories.has((r.cat2 || r.cat1) || "Uncategorized")) return false;
+      if (pF !== "ALL" && r.payment !== pF) return false;
+      if (tF !== "ALL" && !extractTagsFromRemarks(r.remarks).includes(tF)) return false;
+      if (qF && !(r.task + " " + r.cat1 + " " + r.cat2 + " " + r.remarks).toLowerCase().includes(qF)) return false;
+      return true;
+    });
+    list.sort(function (a, b) { return (b.actualDate || b.budgetedDate || "").localeCompare(a.actualDate || a.budgetedDate || ""); });
+
+    var spent = 0, bud = 0, inc = 0;
+    list.forEach(function (r) { spent += r.actualAmount || 0; bud += r.budgetAmount || 0; inc += r.income || 0; });
+    sumEl.textContent = list.length + " records • Spent " + formatMoney(spent) + " • Budget " + formatMoney(bud) + " • Income " + formatMoney(inc);
+
+    if (list.length === 0) {
+      tbody.innerHTML = ""; cards.innerHTML = ""; more.style.display = "none";
+      if (emptyEl) emptyEl.classList.remove("hidden");
+      return;
+    }
+    if (emptyEl) emptyEl.classList.add("hidden");
+    var shown = list.slice(0, ledgerLimit);
+    var mobile = window.innerWidth < 768 && !ledgerFull;
+    lastMobile = mobile;
+    if (mobile) {
+      wrap.style.display = "none"; cards.style.display = "block"; tbody.innerHTML = "";
+      cards.innerHTML = shown.map(function (r) {
+        var paid = r.payment !== "Pending";
+        return '<div class="oro-card" data-id="' + escapeHtml(r.id) + '">' +
+          '<div class="oro-c1"><b>' + escapeHtml(r.task) + '</b><span>' + mainAmt(r) + '</span></div>' +
+          '<div class="oro-c2"><span>' + escapeHtml(r.actualDate || r.budgetedDate || "—") + " • " + escapeHtml(r.cat1) + '</span>' +
+          '<span style="font-weight:800;color:' + (paid ? "#059669" : "#d97706") + '">' + escapeHtml(r.payment) + '</span></div>' +
+          (r.remarks ? '<div class="oro-c3">' + escapeHtml(r.remarks) + '</div>' : "") + "</div>";
+      }).join("");
+    } else {
+      wrap.style.display = ""; cards.style.display = "none"; cards.innerHTML = "";
+      tbody.innerHTML = shown.map(function (r) {
+        var id = escapeHtml(r.id);
+        return '<tr data-id="' + id + '" class="hover:bg-slate-50 dark:hover:bg-slate-800/50">' + COLS.map(function (c) { return cell(r, c); }).join("") +
+          '<td class="py-2.5 px-3 text-right space-x-1"><button type="button" class="px-2 py-1 rounded bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 font-bold cursor-pointer">Edit</button>' +
+          '<button type="button" data-del="' + id + '" class="px-2 py-1 rounded bg-rose-50 dark:bg-rose-950 text-rose-600 hover:bg-rose-100 font-bold cursor-pointer">Del</button></td></tr>';
+      }).join("");
+    }
+    var left = list.length - shown.length;
+    more.style.display = left > 0 ? "block" : "none";
+    more.textContent = "Show more (" + left + " left)";
+  };
+  var rsT;
+  window.addEventListener("resize", function () {
+    clearTimeout(rsT);
+    rsT = setTimeout(function () {
+      var m = window.innerWidth < 768 && !ledgerFull;
+      if (currentView === "ledger" && m !== lastMobile) applyLedgerFilters();
+    }, 250);
+  });
+
+  /* ---------- tap an item in the Dashboard category list to edit ---------- */
+  var dl = $("drilldown-list");
+  if (dl) dl.addEventListener("click", function (e) {
+    if (e.target.closest("button")) return;
+    var row = e.target.closest('div[class*="rounded-2xl"]'); if (!row) return;
+    var b = row.querySelector('button[onclick*="openActualizeModal"]'); if (b) b.click();
+  });
+
+  /* ---------- unsynced-changes counter + warning ---------- */
+  function syncBadge() {
+    var l = $("header-sync-label"); if (!l || !supabaseUser) return;
+    var n = pendingOfflineIds.size + deletedOfflineIds.size;
+    l.textContent = isCloudSyncing ? "Syncing..." : (n > 0 ? "Sync (" + n + ")" : "Sync");
+  }
+  var mk = markRecordDirtyForManualSync;
+  markRecordDirtyForManualSync = function () { mk.apply(this, arguments); syncBadge(); };
+  var dr = deleteRecord;
+  deleteRecord = function () { dr.apply(this, arguments); syncBadge(); };
+  var cs = updateCloudStatusUI;
+  updateCloudStatusUI = function () { cs.apply(this, arguments); syncBadge(); };
+  window.addEventListener("beforeunload", function (e) {
+    if (supabaseUser && (pendingOfflineIds.size + deletedOfflineIds.size) > 0) { e.preventDefault(); e.returnValue = ""; }
+  });
+
+  /* ---------- CSV import: skip rows that already exist ---------- */
+  importFromExcelCSV = function (event) {
+    var file = event.target.files && event.target.files[0]; if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function (e) {
+      try {
+        var lines = String(e.target.result || "").split(/\r?\n/).filter(function (l) { return l.trim() !== ""; });
+        if (lines.length < 2) { showToast("CSV file is empty", "error"); return; }
+        var have = new Map();
+        records.forEach(function (r) { var s = getRecordSignature(r); have.set(s, (have.get(s) || 0) + 1); });
+        var num = function (v) {
+          if (v === undefined || v === null) return null;
+          var s = String(v).replace(/,/g, "").trim(); if (s === "" || s === "-") return null;
+          var n = parseFloat(s); return isNaN(n) ? null : n;
+        };
+        var added = 0, skipped = 0;
+        for (var i = 1; i < lines.length; i++) {
+          var c = parseCSVLine(lines[i]); if (c.length < 2) continue;
+          var task = (c[1] || "").trim(); if (!task) continue;
+          var rec = computeRecordFields({
+            actualDate: c[0] || "", task: task, cat1: c[2] || "General", cat2: c[3] || c[2] || "General",
+            actualAmount: num(c[4]), income: num(c[6]), investment: num(c[7]), usd: num(c[8]), gbp: num(c[9]),
+            budgetedDate: c[10] || "", budgetAmount: num(c[11]), recurring: c[12] || "No", frequency: c[13] || "",
+            fromDate: c[14] || "", toDate: c[15] || "", payment: c[17] || "", remarks: c[26] || ""
+          });
+          var sig = getRecordSignature(rec), n = have.get(sig) || 0;
+          if (n > 0) { have.set(sig, n - 1); skipped++; continue; }
+          records.push(rec); markRecordDirtyForManualSync(rec.id); added++;
+        }
+        saveRecordsToStorage(); refreshAllViews();
+        showToast("Imported " + added + " new, skipped " + skipped + " already present", "success");
+      } catch (err) { console.error(err); showToast("Failed to parse CSV", "error"); }
+      finally { event.target.value = ""; }
+    };
+    reader.readAsText(file);
   };
 
-  window.oroShowAllTime = function (page) {
-    if (page === "dashboard") { resetDashboardFilters(); return; }
-    excludedLedgerYears.clear(); excludedLedgerMonths.clear();
-    excludedLedgerCategories.clear(); excludedLedgerAltCategories.clear();
+  /* ---------- start: current month by default ---------- */
+  buildBars();
+  ledgerSetup();
+  window.addEventListener("DOMContentLoaded", function () {
+    var n = now();
+    ["dashboard", "ledger"].forEach(function (p) {
+      var s = sets(p); s.Y.clear(); s.M.clear();
+      getDashSortedYearsAsc().forEach(function (v) { if (v !== n.y) s.Y.add(v); });
+      MONTHS_SHORT.forEach(function (m, i) { if (i !== n.mi) s.M.add(m); });
+      mode[p] = { y: n.y, mi: n.mi };
+    });
+    var cb = $("dash-as-of-today"); if (cb) cb.checked = false;
     populateDropdowns();
-    applyLedgerFilters();
-  };
-
-  var origRefresh = refreshAllViews;
-  refreshAllViews = function () { origRefresh(); updateMonthStrips(); };
-  var origNav = navigateTo;
-  navigateTo = function (v, o) { origNav(v, o); updateMonthStrips(); };
-
-  updateMonthStrips();
+    if (currentView === "dashboard") renderDashboard();
+    if (currentView === "ledger") applyLedgerFilters();
+    syncBars();
+  });
 })();
 </script>
 </body>
